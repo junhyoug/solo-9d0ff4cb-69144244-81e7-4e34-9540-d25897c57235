@@ -14,9 +14,15 @@ services:
       SEAL_QC_PORT: "8000"
       SEAL_QC_BATCH_CAP: "4"
       SEAL_QC_LR: "1.0"
+      # 每个会话内存只常驻最近 3 个已提交步的样本/坏图明细（启动时配置）；
+      # 更早的完整步明细全精度 JSON 归档到 /data/archive（位于下面的 ./data  bind 卷，
+      # 宿主机对应 ./data/archive，可直接查看/清理）。
+      SEAL_QC_RETENTION_STEPS: "3"
+      SEAL_QC_ARCHIVE_DIR: /data/archive
     volumes:
       # 样例 PNG 生成在宿主机 ./data/samples，方便查看；也可把自己的 PNG
       # 清单放到 ./data 下，容器内用 /data/... 路径引用。
+      # 旧步归档 JSON 写到 ./data/archive/<session_id>/step_XXXXXX.json（本地卷）。
       - ./data:/data
     restart: unless-stopped
     healthcheck:

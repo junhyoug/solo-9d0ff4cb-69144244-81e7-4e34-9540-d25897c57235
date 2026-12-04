@@ -48,6 +48,21 @@ class FaultIn(BaseModel):
     fire_once: bool = Field(True, description="是否只触发一次（重试时不再中断）")
 
 
+class ArchiveFaultIn(BaseModel):
+    """归档写入故障注入（归档失败→步前回滚→恢复重试协议的自测/演练使用）。
+
+    故障在第 ``at_attempt`` 次步尝试的“腾位归档”阶段触发（该步需要把
+    超出保留窗口的旧步写入本地卷时才会走到归档）。失败时本步整体不提交，
+    返回 409 ``archive_write_failed``；默认一次性，重试同一原步即成功。
+    """
+
+    at_attempt: Optional[int] = Field(
+        None, ge=1, description="在第几次步尝试的归档阶段触发；省略=下一次尝试"
+    )
+    reason: Optional[str] = Field(None, description="归档失败原因说明")
+    fire_once: bool = Field(True, description="是否只触发一次（默认 true，模拟卷恢复后重试成功）")
+
+
 class SessionCreate(BaseModel):
     """创建训练会话：必须恰好提供两份有序清单。
 
@@ -64,7 +79,19 @@ class SessionCreate(BaseModel):
         4, ge=1, le=256, description="每个工位每步按相同上限最多取多少条清单条目（坏图占位）"
     )
     learning_rate: float = Field(1.0, gt=0.0, le=10.0, description="逻辑回归梯度下降学习率")
+    retention_steps: Optional[int] = Field(
+        None,
+        ge=1,
+        le=10000,
+        description=(
+            "本会话内存常驻的最近已提交步数；更早的完整步明细归档到本地卷。"
+            "省略时使用启动配置 SEAL_QC_RETENTION_STEPS（默认 3，Compose 注入 3）。"
+        ),
+    )
     fault: Optional[FaultIn] = Field(None, description="可选：创建时即预置一次工位中断")
+    archive_fault: Optional[ArchiveFaultIn] = Field(
+        None, description="可选：创建时即预置一次归档写入故障（用于归档失败重试演练）"
+    )
     name: Optional[str] = Field(None, description="会话备注名")
 
     @model_validator(mode="after")

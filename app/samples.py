@@ -113,6 +113,55 @@ SCENARIO_PLANS: Dict[str, Dict[str, List[PlanItem]]] = {
     "interrupt_retry": INTERRUPT_RETRY_PLAN,
 }
 
+# ---------------------------------------------------------------------------
+# 长批归档场景：每工位 40 条、batch_cap=4 -> 10 个提交步，用于试跑
+# “超过保留上限 -> 旧步明细归档本地卷 -> 查询仍完整 -> 回代合并计数”。
+# 每 4 步窗口中在第 2/4/6/8 个窗口各植入 2 张读不出的图（每工位共 8 张坏图），
+# 因此被归档的步里同时包含可读样本明细与坏图明细。
+# 窗口表：每个元素是一个窗口的 4 个 (图像类型, 标签写法)。
+# ---------------------------------------------------------------------------
+
+LONG_ARCHIVE_WINDOWS: List[List[Tuple[str, str]]] = [
+    # 第 1 步：4 张全可读（2 完好 / 2 破损，按标签计 1 张破损）
+    [("intact", "intact"), ("intact", "完好"), ("broken", "broken"), ("intact", "intact")],
+    # 第 2 步：2 张可读 + 伪 PNG + 截断 PNG
+    [("broken", "broken"), ("notpng", "broken"), ("broken", "破损"), ("trunc", "intact")],
+    # 第 3 步：4 张全可读
+    [("intact", "完好"), ("broken", "broken"), ("intact", "intact"), ("broken", "破损")],
+    # 第 4 步：2 张可读 + 空文件 + 伪 PNG
+    [("intact", "intact"), ("empty", "broken"), ("broken", "broken"), ("notpng", "intact")],
+    # 第 5 步：4 张全可读
+    [("broken", "broken"), ("intact", "完好"), ("broken", "破损"), ("intact", "intact")],
+    # 第 6 步：2 张可读 + 截断 PNG + 空文件
+    [("intact", "intact"), ("trunc", "broken"), ("broken", "broken"), ("empty", "intact")],
+    # 第 7 步：4 张全可读
+    [("intact", "完好"), ("intact", "intact"), ("broken", "破损"), ("broken", "broken")],
+    # 第 8 步：2 张可读 + 伪 PNG + 截断 PNG
+    [("broken", "broken"), ("notpng", "intact"), ("intact", "intact"), ("trunc", "broken")],
+    # 第 9 步：4 张全可读
+    [("intact", "intact"), ("broken", "破损"), ("intact", "完好"), ("broken", "broken")],
+    # 第 10 步：4 张全可读
+    [("broken", "broken"), ("intact", "intact"), ("intact", "完好"), ("broken", "破损")],
+]
+
+
+def _build_long_archive_plan(station_letter: str) -> List[PlanItem]:
+    plan: List[PlanItem] = []
+    index = 0
+    for window in LONG_ARCHIVE_WINDOWS:
+        for kind, label in window:
+            index += 1
+            plan.append((f"la_{station_letter}_{index:02d}_{kind}.png", kind, label))
+    return plan
+
+
+LONG_ARCHIVE_PLAN: Dict[str, List[PlanItem]] = {
+    "station_a": _build_long_archive_plan("a"),
+    "station_b": _build_long_archive_plan("b"),
+}
+
+SCENARIO_PLANS["long_archive"] = LONG_ARCHIVE_PLAN
+
 SCENARIO_META: Dict[str, Dict[str, str]] = {
     "bad_images": {
         "key": "bad_images",
@@ -131,6 +180,17 @@ SCENARIO_META: Dict[str, Dict[str, str]] = {
             "权重与两边取样位置停在步前；随后重试同一原步并跑完全部步骤。"
         ),
         "endpoint": "POST /demo/interrupt-retry",
+    },
+    "long_archive": {
+        "key": "long_archive",
+        "title": "内置长批样例：10 步 × 每工位 40 条，覆盖归档留存与失败重试",
+        "description": (
+            "两个工位各 40 条有序 PNG（含 8 张/工位的伪 PNG、空文件、截断 PNG），"
+            "batch_cap=4 共 10 步；配合 retention_steps=2 的一键演示，"
+            "可看到第 1..8 步明细归档到本地卷、第 9..10 步常驻内存，"
+            "GET 历史仍按步序完整返回，回代在 64 张可读样本（内存 16 + 归档 48）上原精度计算。"
+        ),
+        "endpoint": "POST /demo/retention-archive",
     },
 }
 
@@ -274,4 +334,4 @@ def ensure_all_scenarios(data_dir: str | Path) -> List[Dict]:
 
 
 def list_scenario_meta() -> List[Dict[str, str]]:
-    return [SCENARIO_META[key] for key in ("bad_images", "interrupt_retry")]
+    return [SCENARIO_META[key] for key in ("bad_images", "interrupt_retry", "long_archive")]
